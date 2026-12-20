@@ -3,7 +3,7 @@ local ADDON_NAME, NS = ...
 _G["ExplorerForever"] = NS
 
 NS.name = ADDON_NAME
-NS.version = "0.2.0"
+NS.version = "0.3.0"
 NS.modules = {}
 NS.moduleOrder = {}
 NS.isInitialized = false

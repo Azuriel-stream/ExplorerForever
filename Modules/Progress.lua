@@ -28,7 +28,11 @@ function NS:CurrentZone()
     if IsInInstance and IsInInstance() then return nil end
     if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
     local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
-    mapID = ok and U.Num(mapID) or nil
+    return NS:ZoneOfMap(ok and U.Num(mapID) or nil)
+end
+
+-- The Explore Azeroth zone a map belongs to (itself or a parent), or nil.
+function NS:ZoneOfMap(mapID)
     for _ = 1, 6 do
         if not mapID then return nil end
         if NS.zoneByMap[mapID] then return NS.zoneByMap[mapID] end

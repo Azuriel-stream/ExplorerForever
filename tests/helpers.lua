@@ -66,6 +66,34 @@ function H.Install(s, opts)
         end
     end
 
+    -- Flight paths. w.taxi = { map = flight map, nodes = { { slotIndex, nodeID, name, position = {x, y} } } }: the
+    -- flight master's map (GetAllTaxiNodes only while w.taxiOpen). w.zoneNodes[zoneMap] = { { nodeID, position } }
+    -- (GetTaxiNodesForMap). w.underMap = map ID GetMapInfoAtPosition answers (the by-position fallback; flight-map
+    -- coordinates = zone coordinates there). The flight itself is s.onTaxi.
+    w.taxi, w.zoneNodes, w.taxiOpen, w.taken, w.earlyAsked = { map = 9100, nodes = {} }, {}, false, nil, 0
+    local function Pos(x, y) return { x = x, y = y, GetXY = function() return x, y end } end
+    H.Pos = Pos
+    env.GetTaxiMapID = function() return w.taxiOpen and w.taxi.map or nil end
+    env.C_TaxiMap = {
+        GetAllTaxiNodes = function(m)
+            if not w.taxiOpen or m ~= w.taxi.map then return {} end
+            return w.taxi.nodes
+        end,
+        GetTaxiNodesForMap = function(m) return w.zoneNodes[m] or {} end,
+    }
+    env.TaxiNodeName = function(slot)
+        for _, n in ipairs(w.taxi.nodes) do if n.slotIndex == slot then return n.name end end
+        return "?"
+    end
+    env.TakeTaxiNode = function(slot) w.taken = slot end
+    env.TaxiRequestEarlyLanding = function() w.earlyAsked = w.earlyAsked + 1 end
+    env.C_Map.GetMapInfoAtPosition = function(m)
+        if m ~= w.taxi.map or not w.underMap then return nil end
+        return { mapID = w.underMap }
+    end
+    env.C_Map.GetWorldPosFromMapPos = function(_, pos) return 1, pos end
+    env.C_Map.GetMapPosFromWorldPos = function(_, world, override) return override, world end
+
     if opts.tomtom ~= false then
         local tt = { waypoints = {}, count = 0, arrow = nil, profile = { arrow = { arrival = 15 } }, callbacks = {} }
         function tt:AddWaypoint(m, x, y, o)
@@ -122,6 +150,35 @@ function H.Enter(s, map, x, y)
     s.world.map = map
     if x then s.world.x, s.world.y = x, y end
     s:Fire("ZONE_CHANGED_NEW_AREA")
+end
+
+-- Pick flight point `slot` at an open flight master, then take off (the flight starts a moment later).
+function H.TakeFlight(s, slot)
+    s.world.taxiOpen = true
+    s:Fire("TAXIMAP_OPENED", 1)
+    s.env.TakeTaxiNode(slot)
+    s.world.taxiOpen = false
+    s:Fire("TAXIMAP_CLOSED")
+    s.onTaxi = true
+    s:Fire("PLAYER_CONTROL_LOST")
+    s:Advance(1)
+end
+
+-- The flight ends at map, x, y. No zone event: the zone changed in the air already (fly over it with H.Enter).
+function H.Land(s, map, x, y)
+    s.world.map, s.world.x, s.world.y = map, x, y
+    s.onTaxi = false
+    s:Fire("PLAYER_CONTROL_GAINED")
+    s:Advance(1)
+end
+
+-- Number of chat lines matching pattern.
+function H.Count(s, pattern)
+    local n = 0
+    for _, line in ipairs(s.output) do
+        if tostring(line):find(pattern) then n = n + 1 end
+    end
+    return n
 end
 
 function H.Printed(s, pattern)

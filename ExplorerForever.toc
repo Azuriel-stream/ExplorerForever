@@ -2,7 +2,7 @@
 ## Title: |cff59C3C3Explorer|r Forever
 ## Notes: Explore Azeroth: on entering a zone, a waypoint route through the areas you haven't discovered yet (TomTom arrow, or the game's map pin without TomTom).
 ## Author: Azuriel
-## Version: 0.2.0
+## Version: 0.3.0
 ## IconTexture: Interface\AddOns\ExplorerForever\Media\icon.tga
 ## Category: Map
 ## OptionalDeps: TomTom
@@ -24,6 +24,7 @@ Data\Zones.lua
 Modules\Progress.lua
 Modules\Route.lua
 Modules\Navigator.lua
+Modules\Flight.lua
 Modules\Guide.lua
 
 # Interface

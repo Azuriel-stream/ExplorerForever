@@ -191,6 +191,10 @@ local function PaintHeader(r)
         win.zoneSub:SetText(string.format(L["HEAD_TEST"], #z.areas))
     elseif r.complete then
         win.zoneSub:SetText(string.format(L["HEAD_DONE"], r.total))
+    elseif guided and G().awaiting then
+        win.zoneSub:SetText(L["HEAD_FLIGHT_WAIT"])
+    elseif guided and G().fromLanding and NS.Flight:Flying() then
+        win.zoneSub:SetText(string.format(L["HEAD_FLIGHT"], #r.missing, r.total, G().fromLanding))
     elseif guided then
         win.zoneSub:SetText(string.format(L["HEAD_HERE"], #r.missing, r.total))
     else

@@ -13,6 +13,8 @@ G.read = nil     -- the last Progress:Read of G.zone
 G.skipped = {}   -- [criteriaID] = true: skipped during this visit
 G.prefer = nil   -- criteriaID the player picked to go to next
 G.test = false   -- /explorer test: every area, explored or not
+G.awaiting = false -- on a flight that lands who knows where: no route until the landing (Flight:Unknown)
+G.fromLanding = nil -- name of the flight point the current route was planned from, while flying there
 
 local frame, autoTicker
 local pending = false
@@ -61,10 +63,25 @@ function G:DistanceText(a)
     return yd and string.format(L["DIST"], yd) or ""
 end
 
+-- Where a plan starts: on a flight that lands in z, the landing spot; else the player.
+local function Start(z)
+    local lx, ly, name = NS.Flight:LandingIn(z)
+    if lx then return { x = lx, y = ly }, name end
+    local px, py = U.PlayerPos(z.map)
+    return px and { x = px, y = py } or nil, nil
+end
+
+-- Yards from the landing spot to an area, as " (N yd from there)", or "".
+local function FromLandingText(z, a)
+    local lx, ly = NS.Flight:LandingIn(z)
+    local yd = lx and U.Yards(z.map, lx, ly, a.x, a.y)
+    return yd and string.format(L["DIST_FROM"], math.floor(yd + 0.5)) or ""
+end
+
 local function Plan(z, missing)
     local w, h = U.MapSize(z.map)
-    local px, py = U.PlayerPos(z.map)
-    local start = px and { x = px, y = py } or nil
+    local start, landing = Start(z)
+    G.fromLanding = landing
     if G.prefer then
         for i, a in ipairs(missing) do
             if a.criteria == G.prefer then
@@ -84,6 +101,12 @@ function G:Update(reason)
     local z = G.zone
     if not z then return end
     if not NS.db.enabled and not G.test then
+        NS.Navigator:Clear()
+        G.route = {}
+        RefreshWindow()
+        return
+    end
+    if G.awaiting then
         NS.Navigator:Clear()
         G.route = {}
         RefreshWindow()
@@ -144,10 +167,15 @@ function G:Update(reason)
         local names = {}
         for _, a in ipairs(newly) do names[#names + 1] = NS.Progress:Name(a, r) end
         Chat(L["DISCOVERED"], table.concat(names, ", "), #r.missing, name, G:DistanceText(first))
-    elseif (reason == "enter" or reason == "enable") and not announced and not G.test then
-        Chat(L["ZONE_LEFT"], NS:ZoneName(z), #r.missing, r.total, name, G:DistanceText(first))
+    elseif (reason == "enter" or reason == "enable" or reason == "landed") and not announced and not G.test then
+        if G.fromLanding then
+            Chat(L["ZONE_LEFT_FLIGHT"], NS:ZoneName(z), #r.missing, r.total, G.fromLanding, name,
+                FromLandingText(z, first))
+        else
+            Chat(L["ZONE_LEFT"], NS:ZoneName(z), #r.missing, r.total, name, G:DistanceText(first))
+        end
     end
-    if reason == "enter" or reason == "enable" then announced = true end
+    if reason == "enter" or reason == "enable" or reason == "landed" then announced = true end
     if r.unknown > 0 and not warnedUnknown then
         warnedUnknown = true
         NS:Print(L["UNKNOWN_READ"])
@@ -224,7 +252,7 @@ function G:SetAutoReroute(on)
 end
 
 function G:Enter(z)
-    G.zone, G.skipped, G.prefer, G.test = z, {}, nil, false
+    G.zone, G.skipped, G.prefer, G.test, G.awaiting = z, {}, nil, false, false
     lastMissing, announced = nil, false
     G:Update("enter")
 end
@@ -232,10 +260,62 @@ end
 function G:CheckZone()
     local z = NS:CurrentZone()
     if not z then return end
+    if NS.Flight:Flying() and not NS.Flight:LandingIn(z) then
+        -- In the air over a zone the flight doesn't land in (or no idea where it lands): stay quiet, keep the
+        -- current route; the landing decides.
+        if NS.Flight:Unknown() then G:Await() end
+        return
+    end
     if z ~= G.zone then
         G:Enter(z)
     else
         G:Update("move") -- a subzone change often is the discovery; the route also re-plans from here
+    end
+end
+
+-- Flight path, landing spot unknown: no arrow until the landing (the old one would point who knows where).
+function G:Await()
+    if G.awaiting then return end
+    G.awaiting = true
+    G:Update("await")
+end
+
+function G:OnTakeOff()
+    local F = NS.Flight
+    if F:Unknown() then
+        G:Await()
+    elseif G.zone and F:LandingIn(G.zone) then
+        -- A flight within the guided zone: plan from where it lands.
+        local before = G.route[1]
+        G:Update("flight")
+        local first = G.route[1]
+        if first and first ~= before then
+            Chat(L["FLIGHT_PLANNED"], G.fromLanding, NS.Progress:Name(first, G.read), FromLandingText(G.zone, first))
+        end
+    end
+    -- Else the flight lands in another zone: the current route stays until that zone comes up.
+end
+
+function G:OnEarlyLanding()
+    G:Await()
+end
+
+-- Landed (where the flight was going or not): plan from where the player stands, no cooldown.
+function G:OnLanded()
+    local wasAwaiting = G.awaiting
+    G.awaiting, G.fromLanding = false, nil
+    local z = NS:CurrentZone()
+    if z and z ~= G.zone then
+        G:Enter(z) -- a zone we flew over quietly, or the one we waited for
+        return
+    end
+    if not G.zone then return end
+    if wasAwaiting and z == G.zone then announced = false end -- say where things stand, as on entry
+    local before = G.route[1]
+    G:Update("landed")
+    local first = G.route[1]
+    if not wasAwaiting and first and first ~= before then
+        Chat(L["LANDED"], NS.Progress:Name(first, G.read), G:DistanceText(first))
     end
 end
 
@@ -350,6 +430,20 @@ function G:OnInitialize()
         if a then NS:Print(L["DEBUG_AUTO"], GetTime() - a.at, a.result, a.now, a.fresh, a.gain, G.AUTO_MIN_YD) end
         if skip then NS:Print(L["DEBUG_AUTO_SKIP"], GetTime() - skip.at, skip.result) end
         if not a and not skip then NS:Print(L["DEBUG_AUTO_NONE"]) end
+        local fl = NS.Flight
+        if fl:Flying() then
+            local d = fl.dest
+            if d and not fl.early then
+                NS:Print(L["DEBUG_FLIGHT"], d.name, d.zone and NS:ZoneName(d.zone) or L["DEBUG_NOT_A_ZONE"], d.how)
+            else
+                NS:Print(L["DEBUG_FLIGHT_UNKNOWN"], fl.early and L["DEBUG_EARLY"] or L["DEBUG_NO_DEST"])
+            end
+        end
+        local last = fl.last
+        if last then
+            NS:Print(L["DEBUG_FLIGHT_LAST"], GetTime() - last.at, last.name or "?", last.zone and NS:ZoneName(last.zone)
+                or last.zone == false and L["DEBUG_NOT_A_ZONE"] or L["DEBUG_UNRESOLVED"], last.how or "-")
+        end
         local near, nearD, cost = G:NearestCost()
         if near and near == G.route[1] then
             NS:Print(L["DEBUG_NEAREST_IS_NEXT"], NS.Progress:Name(near, G.read), nearD)
@@ -374,7 +468,10 @@ function G:OnEnable()
         end
     end)
     G:CheckZone()
-    autoTicker = C_Timer.NewTicker(G.AUTO_EVERY, function() G:AutoCheck() end)
+    autoTicker = C_Timer.NewTicker(G.AUTO_EVERY, function()
+        NS.Flight:Check()
+        G:AutoCheck()
+    end)
 end
 
 function G:OnDisable()

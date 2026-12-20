@@ -73,13 +73,14 @@ return function(_, t)
     s:Slash("/explorer auto on")
     t.eq(db.autoReroute, true, "on again")
 
-    -- On a flight: no switch until landing.
+    -- On a flight with no known landing spot (v0.3.0): no route in the air, a fresh plan from where we land,
+    -- straight away (no cooldown wait). Known landing spots: flight_test.lua.
     s.onTaxi = true
     s:Advance(30)
-    t.eq(Order(), planned, "flying: order kept")
+    t.eq(Order(), "", "flying, landing unknown: route waits")
     s.onTaxi = false
     s:Advance(G.AUTO_EVERY + 1)
-    t.ok(Order() ~= planned, "landed: switches")
+    t.ok(Order() ~= "" and Order() ~= planned, "landed: planned from here")
 
     -- A picked area stays next.
     s.world.x, s.world.y = 0.5, 0.5
