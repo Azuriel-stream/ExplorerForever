@@ -14,8 +14,19 @@ G.skipped = {}   -- [criteriaID] = true: skipped during this visit
 G.prefer = nil   -- criteriaID the player picked to go to next
 G.test = false   -- /explorer test: every area, explored or not
 
-local frame
+local frame, autoTicker
 local pending = false
+local plannedAt = -math.huge -- GetTime() of the last full plan (entry, Re-route, pick, test, auto re-route)
+
+-- Auto re-route: every AUTO_EVERY seconds, plan afresh from the player and switch when that route saves at least
+-- AUTO_MIN_YD of riding over the rest of the current one (measured from where the player stands), at most once per
+-- AUTO_COOLDOWN. An absolute saving, not a share of the route: 320 yd saved is worth it on a 5800 yd route too
+-- (in-game 2026-12-20, Darkshore: a 15% bar kept the far target). A plain "nearest area wins" would undo the planned
+-- order (dead-end corners first) and zigzag.
+G.AUTO_EVERY, G.AUTO_COOLDOWN, G.AUTO_MIN_YD = 2, 10, 50 -- 150 in round 2; lowered at the user's request
+-- For /explorer debug: the last measured check { at, result, now, fresh, gain } and, if a later check was skipped,
+-- why { at, result }.
+G.lastAuto, G.autoSkip = nil, nil
 local lastMissing = nil -- [criteriaID] = area, from the previous update (discoveries = what left it)
 local announced = false
 local warnedUnknown = false
@@ -122,7 +133,10 @@ function G:Update(reason)
         keep = n == #missing
         if keep then G.route = kept end
     end
-    if not keep then G.route = Plan(z, missing) end
+    if not keep then
+        G.route = Plan(z, missing)
+        plannedAt = GetTime()
+    end
     NS.Navigator:Show(z, G.route, r)
     local first = G.route[1]
     local name = NS.Progress:Name(first, r)
@@ -139,6 +153,74 @@ function G:Update(reason)
         NS:Print(L["UNKNOWN_READ"])
     end
     RefreshWindow()
+end
+
+-- For /explorer debug: the nearest area of the route and what starting there would cost over the whole route
+-- (yards, + = longer than the current order). nil when there's nothing to compare.
+function G:NearestCost()
+    local z = G.zone
+    if not z or #G.route < 2 then return nil end
+    local w, h = U.MapSize(z.map)
+    local px, py = U.PlayerPos(z.map)
+    if not px or (w == 1 and h == 1) then return nil end
+    local here = { x = px, y = py }
+    local best, bestD
+    for _, a in ipairs(G.route) do
+        local d = U.Yards(z.map, px, py, a.x, a.y)
+        if d and (not bestD or d < bestD) then best, bestD = a, d end
+    end
+    if not best then return nil end
+    if best == G.route[1] then return best, bestD, 0 end
+    local rest = {}
+    for _, a in ipairs(G.route) do if a ~= best then rest[#rest + 1] = a end end
+    local alt = NS.Route.Plan(best, rest, w, h)
+    table.insert(alt, 1, best)
+    return best, bestD, NS.Route.Length(here, alt, w, h) - NS.Route.Length(here, G.route, w, h)
+end
+
+-- One auto re-route check. Returns true when the route changed. Every check is kept in G.lastAuto.
+function G:AutoCheck()
+    local function Done(result, now, fresh, gain)
+        if now then
+            G.lastAuto = { at = GetTime(), result = result, now = now, fresh = fresh, gain = gain }
+            G.autoSkip = nil
+        else
+            G.autoSkip = { at = GetTime(), result = result }
+        end
+        return result == "switched"
+    end
+    local z = G.zone
+    if not z then return false end -- nothing guided: keep the last record
+    if not NS.db.autoReroute then return Done("off") end
+    if not NS.db.enabled then return Done("guide off") end
+    if G.test then return Done("test mode") end
+    if G.prefer then return Done("picked area") end
+    if #G.route < 2 then return Done("fewer than 2 areas") end
+    if GetTime() - plannedAt < G.AUTO_COOLDOWN then return Done("cooldown") end
+    if UnitOnTaxi and UnitOnTaxi("player") then return Done("flying") end
+    if IsInInstance and IsInInstance() then return Done("instance") end
+    local w, h = U.MapSize(z.map)
+    if w == 1 and h == 1 then return Done("no map size") end -- no yards to compare
+    local px, py = U.PlayerPos(z.map)
+    if not px then return Done("no position") end
+    local here = { x = px, y = py }
+    local now = NS.Route.Length(here, G.route, w, h)
+    local fresh = NS.Route.Plan(here, G.route, w, h)
+    local freshLen = NS.Route.Length(here, fresh, w, h)
+    local gain = now - freshLen
+    if gain < G.AUTO_MIN_YD then return Done("kept", now, freshLen, gain) end
+    local oldFirst = G.route[1]
+    G.route, plannedAt = fresh, GetTime()
+    NS.Navigator:Show(z, G.route, G.read)
+    if fresh[1] ~= oldFirst then
+        Chat(L["AUTO_REROUTED"], NS.Progress:Name(fresh[1], G.read), G:DistanceText(fresh[1]))
+    end
+    RefreshWindow()
+    return Done("switched", now, freshLen, gain)
+end
+
+function G:SetAutoReroute(on)
+    NS.db.autoReroute = on and true or false
 end
 
 function G:Enter(z)
@@ -235,6 +317,13 @@ function G:OnInitialize()
         NS:Print(L["ROUTE_AGAIN"])
     end)
     NS:AddCommand("test", function() G:ToggleTest() end)
+    NS:AddCommand("auto", function(rest)
+        local v = OnOff(rest)
+        if v == nil then v = not NS.db.autoReroute end
+        G:SetAutoReroute(v)
+        NS:Print(L["AUTO_SET"], v and L["ON"] or L["OFF"])
+        RefreshWindow()
+    end)
     NS:AddCommand("chat", function(rest)
         local v = OnOff(rest)
         if v == nil then v = not NS.db.chat end
@@ -244,7 +333,8 @@ function G:OnInitialize()
     end)
     NS:AddCommand("status", function()
         local b = NS.Navigator:Backend()
-        NS:Print(L["STATUS"], NS.version, NS.db.enabled and L["ON"] or L["OFF"], NS.db.chat and L["ON"] or L["OFF"],
+        NS:Print(L["STATUS"], NS.version, NS.db.enabled and L["ON"] or L["OFF"],
+            NS.db.autoReroute and L["ON"] or L["OFF"], NS.db.chat and L["ON"] or L["OFF"],
             b == "tomtom" and L["BACKEND_TOMTOM"] or b == "blizzard" and L["BACKEND_BLIZZARD"] or L["BACKEND_NONE"],
             G.zone and NS:ZoneName(G.zone) or L["NO_ZONE"])
     end)
@@ -256,6 +346,16 @@ function G:OnInitialize()
             r.unknown)
         local px, py = U.PlayerPos(z.map)
         NS:Print(L["DEBUG_POS"], tostring(z.map), px and string.format("%.3f, %.3f", px, py) or "-")
+        local a, skip = G.lastAuto, G.autoSkip
+        if a then NS:Print(L["DEBUG_AUTO"], GetTime() - a.at, a.result, a.now, a.fresh, a.gain, G.AUTO_MIN_YD) end
+        if skip then NS:Print(L["DEBUG_AUTO_SKIP"], GetTime() - skip.at, skip.result) end
+        if not a and not skip then NS:Print(L["DEBUG_AUTO_NONE"]) end
+        local near, nearD, cost = G:NearestCost()
+        if near and near == G.route[1] then
+            NS:Print(L["DEBUG_NEAREST_IS_NEXT"], NS.Progress:Name(near, G.read), nearD)
+        elseif near then
+            NS:Print(L["DEBUG_NEAREST"], NS.Progress:Name(near, G.read), nearD, cost)
+        end
     end)
 end
 
@@ -274,8 +374,10 @@ function G:OnEnable()
         end
     end)
     G:CheckZone()
+    autoTicker = C_Timer.NewTicker(G.AUTO_EVERY, function() G:AutoCheck() end)
 end
 
 function G:OnDisable()
     if frame then frame:UnregisterAllEvents() end
+    if autoTicker then autoTicker:Cancel() autoTicker = nil end
 end

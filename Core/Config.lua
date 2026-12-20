@@ -4,8 +4,10 @@ local ADDON_NAME, NS = ...
 NS.DefaultConfig = {
     enabled = true,   -- guide on zone entry
     chat = true,      -- zone summary, discoveries, zone done
+    autoReroute = true, -- switch to a clearly shorter route when the player is elsewhere (Guide:AutoCheck)
     showDone = false, -- the window also lists explored zones
     pos = nil,        -- { left, top } of the window after the player dragged it
+    minimap = { angle = 175, hide = false }, -- button position (degrees, 0 = east) and visibility
 }
 
 local function CopyTable(src)

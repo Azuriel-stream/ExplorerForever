@@ -23,7 +23,35 @@ return function(_, t)
     -- Zone list: continent headers + unexplored zones; Arathi (done) hidden; Alterac marked as guided.
     local zones = Rows(s, "ExplorerForeverZoneRow", 30)
     t.ok(#zones > 5, "zone rows shown")
-    t.eq(zones[1].name:GetText(), "Eastern Kingdoms", "continent header first")
+    t.eq(zones[1].name:GetText(), "EASTERN KINGDOMS", "continent header first, in capitals")
+    t.ok(zones[1].band:IsShown() and zones[1].rule:IsShown(), "header has its gold band and rule")
+    t.ok(zones[1].count:GetText():find("^%d+ zones left$"), "header counts zones left")
+    t.ok(not zones[2].band:IsShown(), "zone rows have no band")
+    -- Too narrow for both texts (wowsim doesn't measure text: fake the widths): the count gets shorter.
+    local h = zones[1]
+    h.GetWidth = function() return 238 end
+    h.name.GetUnboundedStringWidth = function() return 160 end
+    h.count.GetUnboundedStringWidth = function() return h.count:GetText():find("left") and 70 or 45 end
+    s.env.ExplorerForever.Window:Refresh()
+    t.ok(h.count:GetText():find("^%d+ zones$"), "count shortened when the heading wouldn't fit")
+    h.name.GetUnboundedStringWidth = function() return 120 end
+    s.env.ExplorerForever.Window:Refresh()
+    t.ok(h.count:GetText():find("^%d+ zones left$"), "full count when it fits")
+    -- Kalimdor's header is below the fold: scroll down to it.
+    local pane, kalimdor, shown = s.env.ExplorerForeverZones, nil, nil
+    for _ = 1, 20 do
+        shown = Rows(s, "ExplorerForeverZoneRow", 30)
+        for i, r in ipairs(shown) do
+            if r.entry and r.entry.header == "Kalimdor" and i > 1 then kalimdor = i end
+        end
+        if kalimdor then break end
+        pane:GetScript("OnMouseWheel")(pane, -1)
+    end
+    t.ok(kalimdor, "Kalimdor header reached by scrolling")
+    t.ok(shown[kalimdor - 1].entry.spacer, "blank row before the next continent")
+    t.eq(shown[kalimdor - 1].name:GetText(), "", "spacer is empty")
+    t.eq(shown[kalimdor].name:GetText(), "KALIMDOR", "Kalimdor header in capitals")
+    pane:GetScript("OnMouseWheel")(pane, 20) -- back to the top
     local alterac, arathi
     for _, r in ipairs(zones) do
         if r.entry and r.entry.zone and r.entry.zone.map == H.ALTERAC then alterac = r end
@@ -84,5 +112,28 @@ return function(_, t)
 
     s:Slash("/explorer")
     t.ok(not win:IsShown(), "/explorer toggles")
+
+    -- Minimap button: click toggles the window, tooltip shows the guided zone, /explorer minimap off hides it.
+    local mm = s.env.ExplorerForever_MinimapButton
+    t.ok(mm ~= nil and mm:IsShown(), "minimap button")
+    mm:Click()
+    t.ok(win:IsShown(), "minimap click opens the window")
+    mm:Click()
+    t.ok(not win:IsShown(), "and closes it")
+    s:Slash("/explorer minimap off")
+    t.ok(not mm:IsShown() and s.env.ExplorerForeverDB.minimap.hide, "/explorer minimap off hides it")
+    s:Slash("/explorer minimap on")
+    t.ok(mm:IsShown() and not s.env.ExplorerForeverDB.minimap.hide, "and on shows it")
+    local function Tip()
+        mm:GetScript("OnEnter")(mm)
+        local out = {}
+        for _, l in ipairs(s.env.GameTooltip._lines or {}) do out[#out + 1] = l.text .. "|" .. tostring(l.right) end
+        return table.concat(out, "\n")
+    end
+    t.ok(Tip():find("Guide off", 1, true), "tooltip: guide off")
+    s:Slash("/explorer on")
+    local tip = Tip()
+    t.ok(tip:find("Map " .. H.ALTERAC .. "|14 left", 1, true), "tooltip: guided zone and areas left")
+    t.ok(tip:find("\nNext: Loc [^|]+|%d+ yd"), "tooltip: next area with distance")
     t.eq(#s.violations, 0, "no violations")
 end

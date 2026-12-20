@@ -7,9 +7,10 @@ NS.Window = W
 local L, Kit, U = NS.L, NS.Kit, NS.Utils
 local C = Kit.C
 
-local WIDTH, HEIGHT = 640, 470
+local WIDTH, HEIGHT = 700, 470
 local BANNER_H, FOOTER_H, PAD = 60, 40, 8
-local LEFT_W, ROW_H, HEAD_H = 236, 20, 50
+local LEFT_W, ROW_H, HEAD_H = 256, 20, 50
+local ZONE_INDENT = 16 -- zone names sit under their continent header
 
 local win
 local zoneRows, areaRows = {}, {}
@@ -41,7 +42,13 @@ local function BuildZoneEntries()
         local list = byContinent[continent]
         if #list > 0 then
             table.sort(list, function(a, b) return a.name < b.name end)
-            zoneEntries[#zoneEntries + 1] = { header = continent }
+            local left = 0
+            for _, e in ipairs(list) do
+                if not e.read.complete then left = left + 1 end
+            end
+            -- A blank row between continents, so each header starts a visible block.
+            if #zoneEntries > 0 then zoneEntries[#zoneEntries + 1] = { spacer = true } end
+            zoneEntries[#zoneEntries + 1] = { header = continent, left = left }
             for _, e in ipairs(list) do zoneEntries[#zoneEntries + 1] = e end
         end
     end
@@ -75,6 +82,16 @@ end
 ---------------------------------------------------------------------------------------------------------------
 -- Painting
 ---------------------------------------------------------------------------------------------------------------
+-- Header name + count fit side by side on the row (unbounded widths; unknown = assume they fit).
+local function FitsBoth(row)
+    local ok, a, b, w = pcall(function()
+        return row.name:GetUnboundedStringWidth(), row.count:GetUnboundedStringWidth(), row:GetWidth()
+    end)
+    a, b, w = U.Num(a), U.Num(b), U.Num(w)
+    if not (ok and a and b and w and w > 0) then return true end
+    return 6 + a + 6 + b + 4 <= w
+end
+
 local function PaintZones()
     zoneOffset = math.max(0, math.min(zoneOffset, #zoneEntries - zoneShown))
     for i, row in ipairs(zoneRows) do
@@ -84,10 +101,24 @@ local function PaintZones()
         if e then
             row.marker:SetShown(false)
             row.bg:SetColorTexture(0, 0, 0, 0)
-            if e.header then
-                row.name:SetText(e.header)
-                Kit.SetTextColor(row.name, C.muted)
+            -- Continent headers: gold band fading to the right, gold rule underneath, larger gold capitals,
+            -- flush left (zone names are indented under them).
+            local header = e.header ~= nil
+            row.band:SetShown(header)
+            row.rule:SetShown(header)
+            row.name:SetFont(Kit.FontFile(), header and 13 or 12, header and "OUTLINE" or "")
+            row.name:SetPoint("LEFT", row, "LEFT", header and 6 or ZONE_INDENT, 0)
+            if e.spacer then
+                row.name:SetText("")
                 row.count:SetText("")
+                row:EnableMouse(false)
+            elseif header then
+                row.name:SetText(string.upper(e.header))
+                Kit.SetTextColor(row.name, C.goldText)
+                row.count:SetText(e.left > 0 and string.format(L["ZONES_LEFT_N"], e.left) or L["ZONES_DONE"])
+                Kit.SetTextColor(row.count, C.muted)
+                -- The capitals must not be cut ("EASTERN KINGD..."): if both texts don't fit, shorten the count.
+                if e.left > 0 and not FitsBoth(row) then row.count:SetText(string.format(L["ZONES_N"], e.left)) end
                 row:EnableMouse(false)
             else
                 row:EnableMouse(true)
@@ -174,6 +205,7 @@ local function PaintFooter()
     win.subtitle:SetText(string.format(NS.db.enabled and L["SUB"] or L["SUB_OFF"], done, total))
     win.optEnabled:SetChecked(NS.db.enabled)
     win.optChat:SetChecked(NS.db.chat)
+    win.optAuto:SetChecked(NS.db.autoReroute)
     win.optDone:SetChecked(NS.db.showDone)
     local b = NS.Navigator:Backend()
     win.backend:SetText(b == "tomtom" and string.format(L["WAYPOINTS"], L["BACKEND_TOMTOM"])
@@ -237,6 +269,7 @@ local function CheckRow(parent, name, text, onClick)
     hit:SetPoint("BOTTOMRIGHT", label, "BOTTOMRIGHT", 2, -2)
     hit:SetScript("OnClick", function() check:Click() end)
     check.label = label
+    check.hit = hit
     return check
 end
 
@@ -309,11 +342,24 @@ local function Build()
     zoneShown = math.floor((HEIGHT - BANNER_H - 1 - PAD - FOOTER_H - 8) / ROW_H)
     for i = 1, zoneShown do
         local row = Row(left, "ExplorerForeverZoneRow", i)
+        row.band = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+        row.band:SetAllPoints()
+        if not Kit.Gradient(row.band, "HORIZONTAL", { C.gold[1], C.gold[2], C.gold[3], 0.22 },
+            { C.gold[1], C.gold[2], C.gold[3], 0 }) then
+            row.band:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 0.12) -- no gradient: a flat tint
+        end
+        row.band:Hide()
+        row.rule = row:CreateTexture(nil, "ARTWORK")
+        row.rule:SetPoint("BOTTOMLEFT")
+        row.rule:SetPoint("BOTTOMRIGHT")
+        row.rule:SetHeight(1)
+        row.rule:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 0.55)
+        row.rule:Hide()
         row.name = Kit.Text(row, 12)
         row.count = Kit.Text(row, 11, C.goldText)
         row.count:SetPoint("RIGHT", row, "RIGHT", -4, 0)
         row.count:SetJustifyH("RIGHT")
-        row.name:SetPoint("LEFT", row, "LEFT", 8, 0)
+        row.name:SetPoint("LEFT", row, "LEFT", ZONE_INDENT, 0)
         row.name:SetPoint("RIGHT", row.count, "LEFT", -6, 0)
         row.name:SetWordWrap(false)
         row:SetScript("OnClick", function(self)
@@ -413,12 +459,19 @@ local function Build()
         W:Refresh()
     end)
     win.optChat:SetPoint("LEFT", win.optEnabled.label, "RIGHT", 16, 0)
+    win.optAuto = CheckRow(win, "ExplorerForeverOptAuto", L["OPT_AUTO"], function(on)
+        G():SetAutoReroute(on)
+        W:Refresh()
+    end)
+    win.optAuto:SetPoint("LEFT", win.optChat.label, "RIGHT", 16, 0)
+    Kit.Tooltip(win.optAuto, L["OPT_AUTO"], L["OPT_AUTO_TIP"])
+    Kit.Tooltip(win.optAuto.hit, L["OPT_AUTO"], L["OPT_AUTO_TIP"])
     win.optDone = CheckRow(win, "ExplorerForeverOptDone", L["OPT_SHOWDONE"], function(on)
         NS.db.showDone = on
         zoneOffset = 0
         W:Refresh()
     end)
-    win.optDone:SetPoint("LEFT", win.optChat.label, "RIGHT", 16, 0)
+    win.optDone:SetPoint("LEFT", win.optAuto.label, "RIGHT", 16, 0)
     win.backend = Kit.Text(win, 11, C.muted)
     win.backend:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -PAD - 4, 14)
     win.backend:SetJustifyH("RIGHT")

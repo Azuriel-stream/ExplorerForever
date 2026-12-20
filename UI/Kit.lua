@@ -49,7 +49,7 @@ end
 -- VERTICAL: c1 = bottom, c2 = top; HORIZONTAL: c1 = left, c2 = right.
 function Kit.Gradient(tex, orientation, c1, c2)
     tex:SetColorTexture(1, 1, 1, 1)
-    pcall(tex.SetGradient, tex, orientation,
+    return pcall(tex.SetGradient, tex, orientation,
         CreateColor(c1[1], c1[2], c1[3], c1[4] or 1), CreateColor(c2[1], c2[2], c2[3], c2[4] or 1))
 end
 
