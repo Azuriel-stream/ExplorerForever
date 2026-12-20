@@ -1,0 +1,31 @@
+## Interface: 16001
+## Title: |cff59C3C3Explorer|r Forever
+## Notes: Explore Azeroth: on entering a zone, a waypoint route through the areas you haven't discovered yet (TomTom arrow, or the game's map pin without TomTom).
+## Author: Azuriel
+## Version: 0.1.0
+## IconTexture: Interface\AddOns\ExplorerForever\Media\icon.tga
+## Category: Map
+## OptionalDeps: TomTom
+## SavedVariables: ExplorerForeverDB
+
+# Locales
+Locales\Localization.lua
+Locales\enUS.lua
+
+# Core Framework
+Core\Init.lua
+Core\Config.lua
+Core\Utils.lua
+
+# Static Data
+Data\Zones.lua
+
+# Functional Modules
+Modules\Progress.lua
+Modules\Route.lua
+Modules\Navigator.lua
+Modules\Guide.lua
+
+# Interface
+UI\Kit.lua
+UI\Window.lua
