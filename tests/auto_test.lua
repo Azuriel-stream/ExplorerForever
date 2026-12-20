@@ -9,7 +9,7 @@ return function(_, t)
     local G = s.env.ExplorerForever.Guide
     local db = s.env.ExplorerForeverDB
     t.eq(db.autoReroute, true, "on by default")
-    t.eq(G.AUTO_MIN_YD, 50, "switch bar: 50 yd saved (user, 2026-12-20)")
+    t.eq(G.AUTO_MIN_YD, 30, "switch bar: 30 yd saved (user, 2026-12-20)")
     t.eq(H.ArrowTitle(s), "Loc Gallows' Corner", "planned from the middle")
     local function Order()
         local list = {}
@@ -39,7 +39,7 @@ return function(_, t)
     s:Slash("/explorer debug")
     t.ok(H.Printed(s, "Auto re%-route, %d+ s ago: kept%. Route left %d+ yd, planned from here %d+ yd: saves 884 yd %(needs 1000%)"),
         "debug shows the last check")
-    G.AUTO_MIN_YD = 50
+    G.AUTO_MIN_YD = 30
     s:Advance(G.AUTO_EVERY + 1)
     t.ok(Order() ~= corner, "884 yd saved: switches")
     s:Advance(G.AUTO_COOLDOWN)

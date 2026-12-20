@@ -17,7 +17,7 @@ Without TomTom, the game's own map pin (super-tracked) marks the next area inste
 - **The route**: an open path from where you stand (nearest neighbour, then 2-opt and Or-opt improvements). The
   order stays put while you ride; it's planned again on zone entry, with **Re-route**, or when you pick an area.
 - **Auto re-route** (on by default): if you end up somewhere else (a detour), Explorer plans again from
-  where you are when that saves at least 50 yards of riding. At most once every 10
+  where you are when that saves at least 30 yards of riding. At most once every 10
   seconds, and never over an area you picked yourself.
 - **Flight paths**: when you take a flight, Explorer notes where it lands. The zone you land in gets its route
   planned from that flight point as soon as you fly into it; zones you only fly over stay quiet. When you land

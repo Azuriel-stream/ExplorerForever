@@ -25,7 +25,7 @@ local plannedAt = -math.huge -- GetTime() of the last full plan (entry, Re-route
 -- AUTO_COOLDOWN. An absolute saving, not a share of the route: 320 yd saved is worth it on a 5800 yd route too
 -- (in-game 2026-12-20, Darkshore: a 15% bar kept the far target). A plain "nearest area wins" would undo the planned
 -- order (dead-end corners first) and zigzag.
-G.AUTO_EVERY, G.AUTO_COOLDOWN, G.AUTO_MIN_YD = 2, 10, 50 -- 150 in round 2; lowered at the user's request
+G.AUTO_EVERY, G.AUTO_COOLDOWN, G.AUTO_MIN_YD = 2, 10, 30 -- 150 in round 2, 50 in round 3; lowered at the user's request
 -- For /explorer debug: the last measured check { at, result, now, fresh, gain } and, if a later check was skipped,
 -- why { at, result }.
 G.lastAuto, G.autoSkip = nil, nil

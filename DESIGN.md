@@ -43,7 +43,7 @@ progress events (debounced 0.5 s) ──► Guide:Update ──► Progress:Read
 - **No distance clearing**: coordinates are region centres; a point is done when the game says so.
 - **Stable order**: re-plan only on entry / Re-route / pick / test, so the arrow doesn't jump while riding.
 - **Auto re-route** (v0.2.0, user's pick "option A"): every 2 s, `Route.Plan` from the player vs `Route.Length` of the
-  current order from the player; switch when the gain is ≥50 yd (150 yd in round 2, lowered at the user's request; absolute: a 15% bar as well kept a 320 yd saving
+  current order from the player; switch when the gain is ≥30 yd (150 yd in round 2, 50 yd in round 3, lowered at the user's request; absolute: a 15% bar as well kept a 320 yd saving
   on a 5800 yd route in Darkshore [in-game 2026-12-20]), ≥10 s after the last plan. `/explorer debug` prints the
   last measured check (lengths, saving) and the latest skip reason (`G.lastAuto`, `G.autoSkip`). Skipped:
   setting off, guide off, test mode, a picked area (`G.prefer`), fewer than 2 areas, on a taxi, in an instance,
